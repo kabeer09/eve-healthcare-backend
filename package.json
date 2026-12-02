@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
     "migrate": "python -m alembic upgrade head",
+    "seed:industry": "python scripts/seed_industry_data.py",
     "test": "$env:TEST_DATABASE_URL = 'sqlite:///./eve_test.db'; python -m pytest -q",
     "test:parallel": "$env:TEST_DATABASE_URL = 'sqlite:///./eve_test.db'; python -m pytest -q -n auto",
     "test:coverage": "$env:TEST_DATABASE_URL = 'sqlite:///./eve_test.db'; python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80",
-    "lint:python": "python -m ruff check app tests",
+    "lint:python": "python -m ruff check app tests scripts",
     "format:python": "python -m ruff format app tests",
-    "check:python": "python -m ruff check app tests; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:TEST_DATABASE_URL='sqlite:///./eve_test.db'; python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80",
+    "check:python": "python -m ruff check app tests scripts; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:TEST_DATABASE_URL='sqlite:///./eve_test.db'; python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80",
     "check:js": "node --check app/static/dashboard/app.js",
     "check": "npm run check:python; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run check:js"
   }

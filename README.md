@@ -25,6 +25,7 @@ A FastAPI backend for diagnostic centre discovery, test booking, authentication,
 * Tool-calling assistant with an explicit approval step for every action
 * Refunds for cancelled paid bookings, decided by the local model under policy guardrails
 * Refund feedback that improves future decisions through few-shot examples
+* Realistic diagnostic-industry seed data and integration tests
 
 ## Tech Stack
 
@@ -583,6 +584,35 @@ http://localhost:8000/dashboard/
 
 Make sure Ollama is running locally before starting a chat.
 
+### Seed realistic industry data
+
+`scripts/seed_industry_data.py` loads production-like data through the public API
+(idempotent by name for centres/tests, and by booking count for activity):
+
+* 5 diagnostic centres across Indian cities
+* 12 real test names (CBC, Thyroid Profile, HbA1c, Lipid Profile, LFT, KFT,
+  Vitamin D, Urine Routine, Chest X-Ray, ECG, Ultrasound, MRI Brain) with market prices
+* 37 centre/test price listings with location-based variation
+* 6 booking scenarios: awaiting payment, confirmed, medical-emergency full refund,
+  short-notice rejected refund, failed payment, and pre-payment cancellation
+
+```powershell
+npm run seed:industry
+```
+
+For a deployed instance:
+
+```powershell
+$env:SEED_BASE_URL='https://your-app.onrender.com'
+$env:SEED_EMAIL='demo@eve.health'
+$env:SEED_PASSWORD='Password123'
+python scripts/seed_industry_data.py
+```
+
+The demo login `demo@eve.health` / `Password123` is created automatically if it
+does not exist. Refund decisions during seeding fall back to the deterministic
+policy when Ollama is unavailable, so the script works on Render too.
+
 ## Running with Docker
 
 Start the services:
@@ -644,7 +674,7 @@ pytest -q
 Current test result:
 
 ```text
-44 passed
+49 passed
 ```
 
 Tests use a separate PostgreSQL test database and do not use the normal development database. Without a local PostgreSQL server, point them at SQLite:
@@ -668,7 +698,15 @@ npm run lint:python     # ruff check
 npm run check:js        # node --check on the dashboard script
 ```
 
-Current result: `44 passed`, `85.91% coverage`, ruff clean, JS syntax valid. `app/lambda_handler.py` exposes a Mangum handler if the app is deployed to AWS Lambda.
+To include the real-model industry query test, run with Ollama up:
+
+```powershell
+$env:OLLAMA_LIVE='1'
+pytest -q tests/test_industry_flow.py
+```
+
+
+Current result: `49 passed`, `86.76% coverage`, ruff clean, JS syntax valid. `app/lambda_handler.py` exposes a Mangum handler if the app is deployed to AWS Lambda.
 
 ## Important Assumptions
 
