@@ -9,7 +9,8 @@ from app.dependencies.auth import get_current_user
 from app.models.booking import Booking
 from app.models.centre_test import CentreTest
 from app.models.user import User
-from app.schemas.booking import BookingCreate, BookingResponse
+from app.refunds import service as refund_service
+from app.schemas.booking import BookingCreate, BookingResponse, CancelBookingIn
 
 
 router = APIRouter(
@@ -129,6 +130,7 @@ def get_booking(
 )
 def cancel_booking(
     booking_id: int,
+    data: CancelBookingIn | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -146,16 +148,28 @@ def cancel_booking(
             detail="You are not allowed to modify this booking",
         )
 
-    if booking.status != "PENDING":
+    if booking.status not in {"PENDING", "CONFIRMED"}:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only pending bookings can be cancelled",
+            detail="Only pending or confirmed bookings can be cancelled",
         )
+
+    # A confirmed booking usually has a successful payment. Ask the local
+    # refund agent to decide the payout before the booking is cancelled.
+    refund = None
+    if booking.status == "CONFIRMED":
+        reason = data.reason if data is not None else None
+        refund = refund_service.create_refund(db, current_user, booking, reason)
 
     booking.status = "CANCELLED"
 
     db.commit()
     db.refresh(booking)
+
+    if refund is not None:
+        booking.refund_id = refund.id
+        booking.refund_amount = refund.amount
+        booking.refund_status = refund.status
 
     return booking
 

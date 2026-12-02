@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EVE Healthcare — Dashboard</title>
+  <link rel="stylesheet" href="/dashboard/styles.css" />
+</head>
+<body>
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-mark">EVE</div>
+      <h1>Healthcare Dashboard</h1>
+      <p class="muted">Book diagnostic tests, track payments, and ask the local assistant.</p>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="login">Sign in</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup">Create account</button>
+      </div>
+      <form id="login-form" class="auth-form">
+        <label>Email<input type="email" name="email" value="demo@eve.health" required /></label>
+        <label>Password<input type="password" name="password" value="Password123" required /></label>
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+      <form id="signup-form" class="auth-form hidden">
+        <label>Name<input type="text" name="name" required minlength="2" /></label>
+        <label>Email<input type="email" name="email" required /></label>
+        <label>Password<input type="password" name="password" required minlength="8" /></label>
+        <button class="btn primary" type="submit">Create account</button>
+      </form>
+      <p id="auth-error" class="error-text"></p>
+      <p class="fine-print">Runs entirely with a local Ollama model — no cloud API key.</p>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#overview" aria-label="EVE home">
+          <span class="brand-mark small">EVE</span>
+          <span class="brand-text">Healthcare</span>
+        </a>
+        <nav class="nav" aria-label="Main navigation">
+          <button class="nav-link active" data-section="overview">Overview</button>
+          <button class="nav-link" data-section="centres">Centres</button>
+          <button class="nav-link" data-section="tests">Tests</button>
+          <button class="nav-link" data-section="bookings">Bookings</button>
+          <button class="nav-link" data-section="payments">Payments</button>
+          <button class="nav-link" data-section="refunds">Refunds</button>
+        </nav>
+        <div class="topbar-right">
+          <span id="model-chip" class="model-chip">local model</span>
+          <span id="user-chip" class="user-chip"></span>
+          <button id="sign-out" class="btn ghost small">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="page-frame">
+      <main class="page">
+        <div id="toast" class="toast hidden"></div>
+
+        <section id="section-overview" class="section active">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">Dashboard</p>
+              <h1>Good to see you <span id="greeting-name">there</span>.</h1>
+              <p class="muted">Here is what is happening across EVE Healthcare.</p>
+            </div>
+            <button id="refresh-dashboard" class="btn ghost">Refresh</button>
+          </div>
+          <div id="stat-grid" class="stat-grid"></div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Recent bookings</h2>
+              <button class="link-btn" data-section="bookings">View all →</button>
+            </div>
+            <div id="recent-bookings" class="table-wrap"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Popular tests</h2></div>
+            <div id="popular-tests" class="chip-list"></div>
+          </div>
+        </section>
+
+        <section id="section-centres" class="section">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">Network</p>
+              <h1>Diagnostic centres</h1>
+              <p class="muted">All centres and the tests they offer.</p>
+            </div>
+          </div>
+          <div id="centre-list" class="card-grid"></div>
+        </section>
+
+        <section id="section-tests" class="section">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">Catalogue</p>
+              <h1>Diagnostic tests</h1>
+              <p class="muted">Tests available across the network.</p>
+            </div>
+          </div>
+          <div id="test-list" class="card-grid"></div>
+        </section>
+
+        <section id="section-bookings" class="section">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">My activity</p>
+              <h1>Bookings</h1>
+              <p class="muted">Your appointments and their payment status.</p>
+            </div>
+          </div>
+          <div id="booking-list" class="table-wrap"></div>
+        </section>
+
+        <section id="section-payments" class="section">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">My activity</p>
+              <h1>Payments</h1>
+              <p class="muted">Simulated payments linked to your bookings.</p>
+            </div>
+          </div>
+          <div id="payment-list" class="table-wrap"></div>
+        </section>
+
+        <section id="section-refunds" class="section">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">My activity</p>
+              <h1>Refunds</h1>
+              <p class="muted">Decided by the local refund agent using your reason, timing and policy guardrails.</p>
+            </div>
+            <button id="show-refund-policy" class="btn ghost">View policy</button>
+          </div>
+          <div id="refund-policy-panel" class="panel hidden"></div>
+          <div id="refund-list" class="table-wrap"></div>
+        </section>
+      </main>
+
+      <aside id="copilot" class="copilot">
+        <div class="copilot-header">
+          <div class="copilot-title">
+            <span class="bot-avatar">✦</span>
+            <div>
+              <strong>EVE Assistant</strong>
+              <small id="copilot-status">local model</small>
+            </div>
+          </div>
+          <div class="copilot-actions">
+            <select id="conversation-select" aria-label="Conversation history"></select>
+            <button id="new-conversation" class="icon-btn" title="New conversation">＋</button>
+            <button id="collapse-copilot" class="icon-btn" title="Collapse chat">›</button>
+          </div>
+        </div>
+
+        <div id="copilot-body" class="copilot-body">
+          <div id="empty-state" class="empty-state">
+            <div class="empty-bot">✦</div>
+            <h2>Ask me anything</h2>
+            <p>I can look up centres, tests, bookings and payments — and prepare an action for your approval.</p>
+            <div class="suggestions">
+              <button class="suggestion" data-question="What does my dashboard look like today?">What does my dashboard look like today?</button>
+              <button class="suggestion" data-question="Which centres offer a blood test and what does it cost?">Which centres offer a blood test?</button>
+              <button class="suggestion" data-question="Show my pending bookings">Show my pending bookings</button>
+            </div>
+          </div>
+          <div id="turns" class="turns"></div>
+        </div>
+
+        <form id="composer" class="composer">
+          <textarea id="message-input" rows="1" placeholder="Ask about centres, bookings, payments…" maxlength="4000"></textarea>
+          <button id="send-button" class="send-btn" type="submit" aria-label="Send">➤</button>
+        </form>
+        <p class="composer-foot">Enter to send · Shift+Enter for a new line · answers come from <span id="foot-model">Ollama</span></p>
+      </aside>
+
+      <button id="open-copilot" class="floating-bot hidden" title="Open assistant">✦</button>
+    </div>
+  </div>
+
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>

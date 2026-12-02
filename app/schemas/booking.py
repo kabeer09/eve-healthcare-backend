@@ -9,6 +9,10 @@ class BookingCreate(BaseModel):
     appointment_at: datetime
 
 
+class CancelBookingIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
+
+
 class BookingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -18,3 +22,6 @@ class BookingResponse(BaseModel):
     appointment_at: datetime
     amount: Decimal
     status: str
+    refund_id: int | None = None
+    refund_amount: Decimal | None = None
+    refund_status: str | None = None

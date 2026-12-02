@@ -20,6 +20,11 @@ A FastAPI backend for diagnostic centre discovery, test booking, authentication,
 * Swagger/OpenAPI documentation
 * Automated API tests
 * Docker and Docker Compose support
+* Web dashboard with a right-side AI assistant chat
+* Local, free LLM through Ollama (no cloud API key needed)
+* Tool-calling assistant with an explicit approval step for every action
+* Refunds for cancelled paid bookings, decided by the local model under policy guardrails
+* Refund feedback that improves future decisions through few-shot examples
 
 ## Tech Stack
 
@@ -33,6 +38,12 @@ A FastAPI backend for diagnostic centre discovery, test booking, authentication,
 * Argon2 password hashing
 * Pytest
 * Docker
+* Ollama (local `qwen2.5:7b` by default)
+* Plain HTML/CSS/JS dashboard (no frontend build step)
+* `uv` for Python environments and lockfiles (`uv run` for all commands)
+* Ruff, pytest-cov and pytest-xdist for linting and coverage
+* PowerShell-friendly npm scripts (`npm run check`)
+* Mangum (optional AWS Lambda entrypoint)
 
 ## Project Structure
 
@@ -49,6 +60,20 @@ eve-backend/
 │   │   └── security.py
 │   ├── dependencies/
 │   │   └── auth.py
+│   ├── assistant/
+│   │   ├── llm.py          # local Ollama client
+│   │   ├── tools.py        # read/action tools and approval previews
+│   │   ├── service.py      # tool loop + confirmation workflow
+│   │   └── models.py       # conversations, turns, confirmations
+│   ├── refunds/
+│   │   ├── policy.py      # deterministic guardrails and time tiers
+│   │   ├── agent.py       # local-model decision + few-shot learning
+│   │   ├── service.py     # refund creation, history, feedback
+│   │   └── models.py
+│   ├── static/dashboard/
+│   │   ├── index.html
+│   │   ├── styles.css
+│   │   └── app.js
 │   ├── models/
 │   ├── schemas/
 │   ├── database.py
@@ -115,6 +140,18 @@ Payment statuses:
 PENDING
 SUCCESS
 FAILED
+```
+
+### Refunds
+
+Stores the outcome of cancelling a paid booking: amount, percentage, the reason the
+user gave, the local agent's category and rationale, timing, and optional feedback.
+
+Refund statuses:
+
+```text
+COMPLETED
+REJECTED
 ```
 
 ## Authentication
@@ -290,7 +327,15 @@ Users cannot access another user's booking.
 PATCH /bookings/{booking_id}/cancel
 ```
 
-Only the booking owner can cancel a pending booking.
+Only the booking owner can cancel a `PENDING` or `CONFIRMED` booking. An optional
+reason can be supplied:
+
+```json
+{ "reason": "Medical emergency — admitted to hospital" }
+```
+
+Cancelling a `CONFIRMED` booking with a `SUCCESS` payment triggers a refund decision
+(see Refunds below). Cancelling an unpaid `PENDING` booking creates no refund.
 
 ## Payment Flow
 
@@ -365,6 +410,42 @@ The webhook also validates:
 * Payment amount matches
 * Booking is still pending
 
+## Refunds
+
+Cancelling a confirmed booking with a successful payment asks the **local refund
+agent** (`qwen2.5:7b`) to decide a refund. The user's free-text reason, the amount
+and the time before the appointment are sent to the model, together with up to five
+previous decisions (helpful feedback first). The agent returns a JSON decision with
+a reason category, suggested percentage and one-sentence rationale.
+
+The model cannot exceed deterministic guardrails:
+
+| Condition | Maximum refund |
+|---|---|
+| 24+ hours before appointment | 100% |
+| 12–24 hours before appointment | 50% |
+| Under 12 hours / after appointment | 0% |
+| Medical emergency, centre error or duplicate booking | 100% (time override) |
+
+Only `SUCCESS` payments are eligible. The agent's suggested percentage is capped by
+the applicable maximum and stored alongside the final percentage, so overrides are
+auditable. If Ollama is unavailable or returns invalid JSON, the app falls back to a
+keyword-based deterministic decision and records that in the rationale.
+
+Endpoints:
+
+```text
+GET  /refunds/policy
+GET  /refunds/
+GET  /refunds/{id}
+POST /refunds/{id}/feedback   { "feedback": "helpful" | "unhelpful", "note": "..." }
+```
+
+Feedback is shown to the agent on future decisions, so it gradually improves. The
+dashboard has a **Refunds** tab showing decisions, rationales, percentages and
+👍/👎 buttons. The assistant has `refund_policy`, `list_refunds`, `get_refund` and a
+confirmation-gated `request_refund` action tool.
+
 ## API Documentation
 
 When the application is running:
@@ -387,25 +468,66 @@ Health check:
 GET /health
 ```
 
+## Dashboard and Local Assistant
+
+The backend serves a small dashboard at:
+
+```text
+http://localhost:8000/dashboard/
+```
+
+It includes an overview with live statistics, centre/test catalogues, the signed-in user's bookings and payments, and a right-side chat panel (the "EVE Assistant"). Sign in on the dashboard page with your API credentials; the JWT is kept in browser local storage.
+
+### Local model
+
+The assistant calls a **local Ollama model** — no API key, no internet and no cloud calls:
+
+```powershell
+ollama pull qwen2.5:7b
+```
+
+Configuration (in `.env`):
+
+```env
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:7b
+```
+
+`GET /assistant/config` reports the configured model and whether Ollama is reachable. Any Ollama model that supports tool calling can be used; change `OLLAMA_MODEL` to switch.
+
+### What the assistant can do
+
+Read tools (run immediately): `dashboard_summary`, `list_centres`, `list_tests`, `find_centres_for_test`, `list_bookings`, `get_booking`, `list_payments`, `list_refunds`, `get_refund`, `refund_policy`.
+
+Action tools (**never** run inline — they create an approval card in the chat): `create_booking`, `cancel_booking`, `create_payment`, `request_refund`. The card shows a plain-English preview; nothing changes in the database until the user clicks **Approve**. **Cancel** leaves data untouched. Tool calls appear as expandable step cards in the chat, and conversations persist across reloads.
+
+Assistant endpoints (all require a bearer token):
+
+```text
+GET  /assistant/config
+GET  /assistant/dashboard
+POST /assistant/conversations
+GET  /assistant/conversations
+GET  /assistant/conversations/{id}
+POST /assistant/conversations/{id}/messages
+POST /assistant/confirmations/{id}/answer
+```
+
+Only one action per conversation can be awaiting approval at a time; a 409 is returned if you try to chat while a decision is pending.
+
 ## Running Locally
 
-### 1. Create virtual environment
+### 1. Install dependencies with uv
 
-Windows PowerShell:
+```powershell
+uv sync
+```
+
+This creates `.venv` with Python 3.12 and installs everything from `pyproject.toml` / `uv.lock`. Run all Python commands through `uv run` (for example `uv run python -m ...`). `requirements.txt` is kept as a pip-compatible alternative:
 
 ```powershell
 py -3.12 -m venv .venv
-```
-
-Activate it:
-
-```powershell
 .\.venv\Scripts\Activate.ps1
-```
-
-### 2. Install dependencies
-
-```powershell
 pip install -r requirements.txt
 ```
 
@@ -419,18 +541,32 @@ DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/eve_heal
 JWT_SECRET_KEY=change-this-to-a-long-random-secret
 JWT_ALGORITHM=HS256
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES=60
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:7b
+```
+
+To run without PostgreSQL/Docker, use a local SQLite file instead:
+
+```env
+DATABASE_URL=sqlite:///./eve.db
 ```
 
 ### 4. Run database migrations
 
 ```powershell
-alembic upgrade head
+uv run python -m alembic upgrade head
 ```
 
 ### 5. Start the API
 
 ```powershell
-uvicorn app.main:app --reload
+uv run python -m uvicorn app.main:app --reload
+```
+
+Or use the npm script:
+
+```powershell
+npm run dev
 ```
 
 The API will be available at:
@@ -438,6 +574,14 @@ The API will be available at:
 ```text
 http://localhost:8000
 ```
+
+The dashboard (and assistant chat) is at:
+
+```text
+http://localhost:8000/dashboard/
+```
+
+Make sure Ollama is running locally before starting a chat.
 
 ## Running with Docker
 
@@ -467,6 +611,8 @@ db:5432
 
 Database migrations are automatically executed when the API container starts.
 
+The assistant runs a model on the host machine through Ollama (`http://host.docker.internal:11434`); start Ollama with `qwen2.5:7b` pulled before chatting. The rest of the dashboard works without it.
+
 Stop the services:
 
 ```powershell
@@ -487,6 +633,7 @@ The project includes automated tests for:
 * Invalid requests
 * Duplicate operations
 * Webhook idempotency
+* Assistant tool loop, action approvals and dashboard data
 
 Run:
 
@@ -497,10 +644,31 @@ pytest -q
 Current test result:
 
 ```text
-33 passed
+44 passed
 ```
 
-Tests use a separate PostgreSQL test database and do not use the normal development database.
+Tests use a separate PostgreSQL test database and do not use the normal development database. Without a local PostgreSQL server, point them at SQLite:
+
+```powershell
+$env:TEST_DATABASE_URL='sqlite:///./eve_test.db'
+pytest -q
+```
+
+Assistant tests replace the local model with a scripted response, so Ollama is not required to run the suite.
+
+### One-command checks
+
+`.npmrc` sets `script-shell=powershell`, so the npm scripts work in Windows PowerShell (including 5.1, which has no `&&`):
+
+```powershell
+npm run check           # ruff + pytest with an 80% coverage gate + JS syntax check
+npm run test:coverage   # coverage report with term-missing, fails below 80%
+npm run test:parallel   # pytest-xdist across all cores
+npm run lint:python     # ruff check
+npm run check:js        # node --check on the dashboard script
+```
+
+Current result: `44 passed`, `85.91% coverage`, ruff clean, JS syntax valid. `app/lambda_handler.py` exposes a Mangum handler if the app is deployed to AWS Lambda.
 
 ## Important Assumptions
 
@@ -548,4 +716,4 @@ Payment Webhook
 Confirmed / Failed Booking
 ```
 
-The repository also contains experimental AI assistant code that is intentionally outside the current assignment scope and is not part of the submitted application routes.
+The dashboard assistant described above is an addition to the core assignment; it uses the same booking/payment rules through its action tools and never bypasses the approval step.

@@ -9,8 +9,6 @@ os.environ["JWT_SECRET_KEY"] = "test-secret-key"
 os.environ["JWT_ALGORITHM"] = "HS256"
 os.environ["JWT_ACCESS_TOKEN_EXPIRE_MINUTES"] = "60"
 
-from datetime import datetime, timedelta, timezone
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
