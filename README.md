@@ -584,15 +584,28 @@ http://localhost:8000/dashboard/
 
 Make sure Ollama is running locally before starting a chat.
 
+### Optional OpenRouter provider
+
+By default `LLM_PROVIDER=ollama`. To use OpenAI-compatible OpenRouter chat
+completions instead, set `LLM_PROVIDER=openrouter`, `OPENROUTER_MODEL=openrouter/free`,
+`OPENROUTER_BASE_URL=https://openrouter.ai/api/v1`, and `OPENROUTER_API_KEY`.
+Do not commit real keys; on Render set `OPENROUTER_API_KEY` only in the service
+Environment. Existing Ollama settings, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and
+optional `OLLAMA_AUTH_USERNAME`/`OLLAMA_AUTH_PASSWORD` Basic Auth remain available
+with `LLM_PROVIDER=ollama`. API errors, timeouts, rate limits, and unavailable
+models are returned as graceful assistant failures; keys are never exposed.
+
 ### Seed realistic industry data
 
 `scripts/seed_industry_data.py` loads production-like data through the public API
 (idempotent by name for centres/tests, and by booking count for activity):
 
 * 5 diagnostic centres across Indian cities
-* 12 real test names (CBC, Thyroid Profile, HbA1c, Lipid Profile, LFT, KFT,
-  Vitamin D, Urine Routine, Chest X-Ray, ECG, Ultrasound, MRI Brain) with market prices
-* 37 centre/test price listings with location-based variation
+* 24 real test names (CBC, Thyroid Profile, HbA1c, Lipid Profile, LFT, KFT,
+  Vitamin D, Urine Routine, Chest X-Ray, ECG, Ultrasound, MRI Brain, Vitamin B12,
+  Iron Profile, blood sugar, CRP, ESR, blood group, urine/stool culture, PSA, CT)
+  with sample Indian market prices in INR
+* 88 centre/test price listings with location-based variation
 * 6 booking scenarios: awaiting payment, confirmed, medical-emergency full refund,
   short-notice rejected refund, failed payment, and pre-payment cancellation
 

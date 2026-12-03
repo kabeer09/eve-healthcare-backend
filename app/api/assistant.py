@@ -79,8 +79,9 @@ class ConfirmationIn(BaseModel):
 @router.get("/config")
 def assistant_config():
     return {
-        "model": llm.OLLAMA_MODEL,
-        "base_url": llm.OLLAMA_BASE_URL,
+        "provider": llm.provider(),
+        "model": llm.active_model(),
+        "base_url": llm.active_base_url(),
         "available": llm.is_available(),
     }
 

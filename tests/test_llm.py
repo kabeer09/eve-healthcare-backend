@@ -95,6 +95,7 @@ def test_ollama_with_only_password_fails_safely(monkeypatch):
 
 def test_err_ngrok_6024_warning_response_is_not_treated_as_ollama_success(monkeypatch):
     clear_ollama_auth(monkeypatch)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -115,8 +116,7 @@ def test_err_ngrok_6024_warning_response_is_not_treated_as_ollama_success(monkey
 
     with pytest.raises(json.JSONDecodeError):
         llm.chat([{"role": "user", "content": "hello"}])
-    with pytest.raises(json.JSONDecodeError):
-        llm.is_available()
+    assert llm.is_available() is False
 
     assert [request.url.path for request in requests] == ["/api/chat", "/api/tags"]
     assert all(

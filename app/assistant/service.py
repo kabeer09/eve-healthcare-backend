@@ -41,7 +41,8 @@ def _system_prompt(user: User) -> dict:
             "You are the EVE Healthcare assistant in the dashboard. You help the "
             f"signed-in user, {user.name} ({user.email}), book diagnostic tests and "
             "understand bookings and payments.\n"
-            f"Today's date is {today}. Prices are plain numbers (no currency symbol).\n"
+            f"Today's date is {today}. Prices are in Indian Rupees (INR, ₹); "
+            "use ₹ and INR when mentioning prices.\n"
             "Rules:\n"
             "- Use tools for every factual claim about centres, tests, bookings or "
             "payments. Never invent IDs, prices, dates or statuses.\n"
@@ -161,12 +162,14 @@ def run_turn(
                 "content": content,
                 "tool_calls": [
                     {
+                        "id": call.get("id") or f"call_{index}",
+                        "type": "function",
                         "function": {
                             "name": call["name"],
                             "arguments": call["arguments"],
-                        }
+                        },
                     }
-                    for call in calls
+                    for index, call in enumerate(calls)
                 ],
             }
             llm_messages.append(assistant_message)
@@ -214,6 +217,7 @@ def run_turn(
 
                 tool_message = {
                     "role": "tool",
+                    "tool_call_id": call.get("id") or "call_0",
                     "content": json.dumps(result, default=str),
                 }
                 llm_messages.append(tool_message)
