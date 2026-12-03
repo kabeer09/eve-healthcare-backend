@@ -1,4 +1,4 @@
-"""Thin client for a local Ollama model (no API key, no cloud calls)."""
+"""Thin client for a local Ollama model with optional HTTP Basic Auth."""
 
 import os
 
@@ -9,9 +9,27 @@ OLLAMA_MODEL = (
     os.getenv("OLLAMA_MODEL") or os.getenv("LOCAL_MODEL") or "qwen2.5:7b"
 )
 
+# ngrok otherwise injects an HTML browser-warning page (ERR_NGROK_6024).
+NGROK_SKIP_BROWSER_WARNING_HEADERS = {"ngrok-skip-browser-warning": "true"}
+
 
 class LLMError(RuntimeError):
     """Raised when the local model cannot be reached or returns an error."""
+
+
+def _ollama_auth() -> httpx.Auth | None:
+    """Return HTTP Basic Auth when both Ollama credentials are configured."""
+    username = os.getenv("OLLAMA_AUTH_USERNAME") or None
+    password = os.getenv("OLLAMA_AUTH_PASSWORD") or None
+
+    if username is None and password is None:
+        return None
+    if username is None or password is None:
+        raise LLMError(
+            "OLLAMA_AUTH_USERNAME and OLLAMA_AUTH_PASSWORD must both be set "
+            "or both be unset"
+        )
+    return httpx.BasicAuth(username, password)
 
 
 def chat(
@@ -36,8 +54,12 @@ def chat(
         payload["format"] = format
 
     try:
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload)
+        with httpx.Client(timeout=timeout, auth=_ollama_auth()) as client:
+            response = client.post(
+                f"{OLLAMA_BASE_URL}/api/chat",
+                json=payload,
+                headers=NGROK_SKIP_BROWSER_WARNING_HEADERS,
+            )
             response.raise_for_status()
             body = response.json()
     except httpx.HTTPError as exc:
@@ -75,8 +97,11 @@ def normalize_tool_calls(message: dict) -> list[dict]:
 
 def is_available() -> bool:
     try:
-        with httpx.Client(timeout=3.0) as client:
-            response = client.get(f"{OLLAMA_BASE_URL}/api/tags")
+        with httpx.Client(timeout=3.0, auth=_ollama_auth()) as client:
+            response = client.get(
+                f"{OLLAMA_BASE_URL}/api/tags",
+                headers=NGROK_SKIP_BROWSER_WARNING_HEADERS,
+            )
             response.raise_for_status()
             models = response.json().get("models", [])
         return any(item.get("name", "").split(":")[0] == OLLAMA_MODEL.split(":")[0]
